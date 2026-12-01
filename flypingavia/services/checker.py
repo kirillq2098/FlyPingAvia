@@ -26,6 +26,8 @@ from flypingavia.services.notify_policy import decide_notification
 from flypingavia.services.price_date_guard import quote_departure_matches_watch
 from flypingavia.services.prices import PriceProvider, build_affiliate_url
 
+from flypingavia.services.partner_links import PartnerLinks
+
 logger = logging.getLogger(__name__)
 
 
@@ -34,6 +36,7 @@ class PriceChecker:
         self.bot = bot
         self.settings = settings
         self.provider = provider
+        self.partner_links = PartnerLinks(settings)
         self._run_lock = asyncio.Lock()
 
     async def run_once(self) -> int:
@@ -209,6 +212,7 @@ class PriceChecker:
                 children=snapshot.children,
                 infants=snapshot.infants,
             )
+            link, disclosure = await self.partner_links.resolve(link, channel="flyping_alert")
             text = fmt.format_price_card(
                 origin=snapshot.origin,
                 destination=snapshot.destination,
@@ -236,6 +240,7 @@ class PriceChecker:
                 now=checked_at,
             )
 
+            text = self.partner_links.append_disclosure(text, disclosure)
             try:
                 await self.bot.send_message(
                     chat_id=telegram_id,

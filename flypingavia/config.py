@@ -46,6 +46,13 @@ class Settings(BaseSettings):
         default="flypingavia",
         validation_alias=AliasChoices("AFFILIATE_MARKER", "affiliate_marker"),
     )
+    # Separate credentials and opt-in for advertising links, not price lookup.
+    partner_links_enabled: bool = Field(default=False, validation_alias="PARTNER_LINKS_ENABLED")
+    partner_links_token: str = Field(default="", repr=False, validation_alias="PARTNER_LINKS_TOKEN")
+    partner_project_id: int = Field(default=0, validation_alias="PARTNER_PROJECT_ID")
+    partner_marker: int = Field(default=0, validation_alias="PARTNER_MARKER")
+    partner_ad_disclosure: str = Field(default="", validation_alias="PARTNER_AD_DISCLOSURE")
+
     # Числовой partner ID из кабинета Travelpayouts (для Flight Search API).
     # Если пусто — берётся AFFILIATE_MARKER.
     travelpayouts_search_marker: str = Field(
