@@ -555,6 +555,7 @@ async def test_api_share_requires_bot_username(tg04_db) -> None:
 async def test_start_attribution_share_and_sources(tg04_db, monkeypatch) -> None:
     from flypingavia.bot.handlers import create_router
 
+    now = datetime.now(timezone.utc)
     async with session_scope() as session:
         owner = await _user(session, 701, "owner_u")
         w = await _watch(session, owner, origin_name="Москва", destination_name="Стамбул")
@@ -562,9 +563,9 @@ async def test_start_attribution_share_and_sources(tg04_db, monkeypatch) -> None
             session,
             watch_id=w.id,
             owner_user_id=owner.id,
-            expires_at=NOW + timedelta(days=7),
+            expires_at=now + timedelta(days=7),
             max_uses=20,
-            now=NOW,
+            now=now,
         )
         payload = build_share_payload(raw)
         sid = share.id
@@ -661,6 +662,7 @@ async def test_share_confirm_attacks_and_happy_path(tg04_db) -> None:
     from flypingavia.bot.handlers import create_router
     from flypingavia.bot.formatters import format_start_message
 
+    now = datetime.now(timezone.utc)
     async with session_scope() as session:
         owner = await _user(session, 801, "own")
         await _user(session, 802, "recv")
@@ -670,9 +672,9 @@ async def test_share_confirm_attacks_and_happy_path(tg04_db) -> None:
             session,
             watch_id=w.id,
             owner_user_id=owner.id,
-            expires_at=NOW + timedelta(days=7),
+            expires_at=now + timedelta(days=7),
             max_uses=20,
-            now=NOW,
+            now=now,
         )
         sid = share.id
         orig_id = w.id
@@ -738,7 +740,7 @@ async def test_share_confirm_attacks_and_happy_path(tg04_db) -> None:
     assert any(INVALID_SHARE_MESSAGE.split("\n")[0] in t for t in answers)
 
     # expired proof
-    expired = _proof(sid, 802, exp=NOW - timedelta(seconds=5))
+    expired = _proof(sid, 802, exp=now - timedelta(seconds=5))
     answers = await call_confirm(802, expired)
     assert any(INVALID_SHARE_MESSAGE.split("\n")[0] in t for t in answers)
 
@@ -777,7 +779,7 @@ async def test_share_confirm_attacks_and_happy_path(tg04_db) -> None:
     async with session_scope() as session:
         owner = await _user(session, 801)
         await repo.revoke_all_watch_shares(
-            session, watch_id=orig_id, owner_user_id=owner.id, now=NOW
+            session, watch_id=orig_id, owner_user_id=owner.id, now=now
         )
     answers = await call_confirm(803, _proof(sid, 803))
     assert any(INVALID_SHARE_MESSAGE.split("\n")[0] in t for t in answers)
@@ -789,6 +791,7 @@ async def test_share_confirm_attacks_and_happy_path(tg04_db) -> None:
 async def test_expired_share_after_preview_no_clone(tg04_db) -> None:
     from flypingavia.bot.handlers import create_router
 
+    now = datetime.now(timezone.utc)
     async with session_scope() as session:
         owner = await _user(session, 901)
         await _user(session, 902)
@@ -797,9 +800,9 @@ async def test_expired_share_after_preview_no_clone(tg04_db) -> None:
             session,
             watch_id=w.id,
             owner_user_id=owner.id,
-            expires_at=NOW + timedelta(hours=1),
+            expires_at=now + timedelta(hours=1),
             max_uses=20,
-            now=NOW,
+            now=now,
         )
         sid = share.id
 

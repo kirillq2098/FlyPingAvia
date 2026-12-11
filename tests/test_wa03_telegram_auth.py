@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, quote
 
@@ -461,6 +461,7 @@ async def test_user_isolation_and_api_contract(wa03_db, monkeypatch) -> None:
     monkeypatch.setattr(api_mod, "build_price_provider", lambda _s: _FakeProvider())
     app = create_api(_settings(app_env="test", webapp_dev_user_id=0, bot_token=TOKEN))
 
+    departure = (date.today() + timedelta(days=14)).isoformat()
     now_ts = int(datetime.now(timezone.utc).timestamp())
     init_a = build_test_init_data(TOKEN, user_id=1001, auth_date=now_ts, username="a")
     init_b = build_test_init_data(TOKEN, user_id=1002, auth_date=now_ts, username="b")
@@ -492,7 +493,7 @@ async def test_user_isolation_and_api_contract(wa03_db, monkeypatch) -> None:
             "origin": "MOW",
             "destination": "AYT",
             "max_price": 50_000,
-            "depart_date": "2026-09-01",
+            "depart_date": departure,
             "flexibility_days": 3,
             "confirm_low_threshold": True,
         }
@@ -553,7 +554,7 @@ async def test_user_isolation_and_api_contract(wa03_db, monkeypatch) -> None:
                 "origin": "MOW",
                 "destination": "AYT",
                 "max_price": 1000,
-                "depart_date": "2026-09-01",
+                "depart_date": departure,
                 "confirm_low_threshold": False,
             },
         )

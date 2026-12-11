@@ -564,6 +564,8 @@ async def test_api_quote_does_not_call_live_client_for_one_adult(monkeypatch, tm
     monkeypatch.setattr(provider, "get_trip_band", fake_band)
     monkeypatch.setattr(api_mod, "build_price_provider", lambda _s: provider)
 
+    departure = date.today() + timedelta(days=14)
+    return_date = departure + timedelta(days=7)
     app = create_api(get_settings())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
         t0 = time.monotonic()
@@ -572,8 +574,8 @@ async def test_api_quote_does_not_call_live_client_for_one_adult(monkeypatch, tm
             params={
                 "origin": "OVB",
                 "destination": "IST",
-                "depart_date": "2026-11-24",
-                "return_date": "2026-12-01",
+                "depart_date": departure.isoformat(),
+                "return_date": return_date.isoformat(),
                 "adults": 1,
             },
         )
@@ -594,8 +596,8 @@ async def test_api_quote_does_not_call_live_client_for_one_adult(monkeypatch, tm
             params={
                 "origin": "OVB",
                 "destination": "IST",
-                "depart_date": "2026-11-24",
-                "return_date": "2026-12-01",
+                "depart_date": departure.isoformat(),
+                "return_date": return_date.isoformat(),
                 "adults": 1,
             },
         )
