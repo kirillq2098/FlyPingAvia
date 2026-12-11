@@ -21,6 +21,7 @@ async def db(monkeypatch, tmp_path):
     db_path = tmp_path / "beta.db"
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("BOT_TOKEN", "1:TEST")
+    monkeypatch.setenv("DB_PATH", str(db_path))
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db_path.as_posix()}")
     monkeypatch.setenv("WEBAPP_URL", "")
     monkeypatch.setenv("WATCH_SHARE_CALLBACK_SECRET", "x" * 32)

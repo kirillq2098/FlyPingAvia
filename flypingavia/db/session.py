@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
+import sys
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from flypingavia.config import get_settings
@@ -11,6 +14,25 @@ from flypingavia.db.models import Base
 
 _engine = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+_test_database_root: Path | None = None
+
+
+def _guard_test_database(database_url) -> None:
+    """Never open a live application DB from pytest, even with bad settings."""
+    if "pytest" not in sys.modules:
+        return
+    url = make_url(database_url)
+    if _test_database_root is None:
+        raise RuntimeError("Test database root not initialized")
+    if url.drivername != "sqlite+aiosqlite" or url.query:
+        raise RuntimeError("Tests require an isolated SQLite database")
+    if url.database == ":memory:":
+        return
+    if not url.database:
+        raise RuntimeError("Missing test database path")
+    path = Path(url.database)
+    if not path.is_absolute() or not path.resolve().is_relative_to(_test_database_root.resolve()):
+        raise RuntimeError("Refusing database outside pytest temporary root")
 
 _SQLITE_WATCH_EXTRA_COLUMNS = {
     "origin_name": "VARCHAR(128)",
@@ -38,8 +60,10 @@ def get_engine():
     global _engine, _session_factory
     if _engine is None:
         settings = get_settings()
+        _guard_test_database(settings.database_url)
         _engine = create_async_engine(settings.database_url, echo=False)
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
+    _guard_test_database(_engine.url)
     return _engine
 
 
