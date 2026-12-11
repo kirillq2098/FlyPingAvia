@@ -547,3 +547,71 @@ def test_display_timezone_config_validation(monkeypatch) -> None:
     assert str(s.display_tz) == "Europe/Moscow" or s.display_timezone == "Europe/Moscow"
     with pytest.raises(Exception):
         Settings(bot_token="1:T", display_timezone="Not/AZone")
+
+
+@pytest.mark.asyncio
+async def test_expire_past_watches_preserves_history_and_boundary(tr04_env):
+    from flypingavia.db.session import session_scope
+
+    today = date.today()
+    cases = [
+        (today - timedelta(days=1), 0, False),
+        (today - timedelta(days=8), 7, False),
+        (today - timedelta(days=7), 7, True),
+        (today, 0, True),
+        (today + timedelta(days=1), 0, True),
+        (None, 0, True),
+    ]
+    async with session_scope() as session:
+        user = await repo.get_or_create_user(session, telegram_id=4242)
+        ids = []
+        for departure, flex, _ in cases:
+            watch = await repo.add_watch(
+                session, user=user, origin="MOW", destination="LED",
+                max_price=20000, depart_date=departure, flexibility_days=flex,
+            )
+            ids.append(watch.id)
+        assert await repo.expire_past_watches(session, today=today) == 2
+        assert await repo.expire_past_watches(session, today=today) == 0
+        assert await repo.count_active_watches(session, user.id) == 4
+        for watch_id, (_, _, expected) in zip(ids, cases):
+            watch = await session.get(Watch, watch_id)
+            assert watch is not None
+            assert watch.is_active is expected
+
+
+@pytest.mark.asyncio
+async def test_checker_expired_only_does_not_call_provider(tr04_env):
+    from flypingavia.db.session import session_scope
+
+    async with session_scope() as session:
+        user = await repo.get_or_create_user(session, telegram_id=4243)
+        watch = await repo.add_watch(
+            session, user=user, origin="MOW", destination="LED",
+            max_price=20000, depart_date=date.today() - timedelta(days=8),
+            flexibility_days=7,
+        )
+        watch_id = watch.id
+    provider = ControllableProvider()
+    bot = AsyncMock()
+    assert await PriceChecker(bot, tr04_env, provider).run_once() == 0
+    assert provider.quote_calls == 0
+    bot.send_message.assert_not_awaited()
+    async with session_scope() as session:
+        watch = await session.get(Watch, watch_id)
+        assert watch is not None and not watch.is_active
+        assert watch.last_checked_at is None
+
+
+@pytest.mark.asyncio
+async def test_exact_past_date_never_calls_provider():
+    from flypingavia.services.flexible_dates import search_flexible_trip
+
+    provider = ControllableProvider()
+    today = date.today()
+    result = await search_flexible_trip(
+        provider, origins=["MOW"], destinations=["LED"],
+        depart_date=today - timedelta(days=1), flexibility_days=0, today=today,
+    )
+    assert result is None
+    assert provider.quote_calls == 0

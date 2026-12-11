@@ -179,6 +179,10 @@ async def search_flexible_trip(
             return False
         return (time.monotonic() - started) >= float(soft_timeout_seconds)
 
+    # Exact dates must also reject past departures before calling the provider.
+    if depart_date is not None and depart_date + timedelta(days=flex) < (today or date.today()):
+        return None
+
     # «Любая дата» или без основной даты — один поиск как раньше.
     if depart_date is None or flex == 0:
         try:

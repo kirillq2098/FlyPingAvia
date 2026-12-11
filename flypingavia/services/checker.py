@@ -49,6 +49,9 @@ class PriceChecker:
         now = datetime.now(timezone.utc)
         async with session_scope() as session:
             await mark_checker_started(session, at=now)
+            expired = await repo.expire_past_watches(session)
+            if expired:
+                logger.info("Expired watches deactivated: %s", expired)
             watches = list(await repo.get_active_watches(session))
 
         if not watches:

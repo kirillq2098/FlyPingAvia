@@ -145,6 +145,21 @@ async def deactivate_watch(session: AsyncSession, user_id: int, watch_id: int) -
     return True
 
 
+async def expire_past_watches(session: AsyncSession, *, today: date | None = None) -> int:
+    """Deactivate watches whose last possible outbound date has passed; retain history."""
+    today = today or date.today()
+    result = await session.execute(
+        select(Watch).where(Watch.is_active.is_(True), Watch.depart_date < today)
+    )
+    expired = 0
+    for watch in result.scalars().all():
+        if watch.depart_date + timedelta(days=watch.flexibility_days or 0) < today:
+            watch.is_active = False
+            expired += 1
+    await session.flush()
+    return expired
+
+
 async def get_active_watches(session: AsyncSession) -> Sequence[Watch]:
     result = await session.execute(
         select(Watch)
