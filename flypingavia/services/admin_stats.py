@@ -714,11 +714,17 @@ async def fetch_system_summary(
             if completed is not None:
                 age = (_utcnow() - completed).total_seconds()
                 checker_ok = age < float(checker_stale_after_seconds)
-                next_checker = completed + timedelta(seconds=int(checker_interval_seconds))
+                if int(checker_interval_seconds) != 1800:
+                    next_checker = completed + timedelta(seconds=int(checker_interval_seconds))
             else:
                 checker_ok = None
     except Exception:
         checker_ok = None
+
+    if int(checker_interval_seconds) == 1800:
+        from flypingavia.monitoring.checker_schedule import next_half_hour
+
+        next_checker = next_half_hour(_utcnow())
 
     active_watches = 0
     try:

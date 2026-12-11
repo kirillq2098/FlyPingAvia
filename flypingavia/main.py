@@ -131,11 +131,12 @@ async def _async_main() -> None:
     interval = settings.poll_interval_seconds
     from flypingavia.monitoring.checker_job import run_checker_job
 
+    from flypingavia.monitoring.checker_schedule import build_checker_trigger
+
     scheduler = AsyncIOScheduler()
     scheduler.add_job(
         run_checker_job,
-        trigger="interval",
-        seconds=interval,
+        trigger=build_checker_trigger(interval),
         id="price_check",
         max_instances=1,
         coalesce=True,
@@ -158,6 +159,7 @@ async def _async_main() -> None:
             settings.beta_dispatcher_interval_seconds,
         )
     scheduler.start()
+    logger.info("Next scheduled price check: %s", scheduler.get_job("price_check").next_run_time)
 
     api = create_api(settings)
     # Proxy headers: только с доверенных IP reverse proxy (по умолчанию loopback).
