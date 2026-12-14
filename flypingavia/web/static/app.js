@@ -1417,6 +1417,19 @@
       );
     }
 
+    function formatWatchDate(value) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+      return match ? match[3] + "." + match[2] + "." + match[1] : "не указана";
+    }
+
+    function watchDatesHtml(watch) {
+      const departure = escapeHtml(formatWatchDate(watch.depart_date));
+      const arrival = watch.return_date
+        ? " · Обратно: " + escapeHtml(formatWatchDate(watch.return_date))
+        : "";
+      return '<div class="meta watch-dates">Вылет: ' + departure + arrival + "</div>";
+    }
+
     async function loadWatches() {
       const box = $("#watches");
       if (!box) return;
@@ -1466,6 +1479,7 @@
               trip +
               flexLabel +
               "</div>" +
+              watchDatesHtml(w) +
               '<div class="threshold">порог ' +
               money(w.max_price) +
               "</div>" +

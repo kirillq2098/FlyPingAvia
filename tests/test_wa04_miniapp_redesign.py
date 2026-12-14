@@ -21,7 +21,7 @@ def test_local_telegram_sdk_and_cache_bust() -> None:
     assert "telegram.org/js/telegram-web-app.js" not in html
     assert "fonts.css?v=0.3.1-exactdate1" in html
     assert "app.css?v=0.3.1-exactdate1" in html
-    assert "app.js?v=0.3.1-exactdate1" in html
+    assert "app.js?v=0.3.1-exactdate1-watchdates1" in html
     assert (STATIC / "telegram-web-app.js").is_file()
     assert (STATIC / "launch-params.js").is_file()
     assert (STATIC / "diag-session.js").is_file()
@@ -104,3 +104,12 @@ def test_self_hosted_fonts() -> None:
     assert any(fonts.glob("ibm-plex-mono-*.woff2"))
     assert "Manrope" in _read("fonts.css")
     assert "IBM Plex Mono" in _read("fonts.css")
+
+
+def test_watch_cards_render_trip_dates() -> None:
+    js = _read("app.js")
+    assert "watchDatesHtml(w) +" in js
+    assert "formatWatchDate(watch.depart_date)" in js
+    assert "formatWatchDate(watch.return_date)" in js
+    assert "Вылет: " in js and "Обратно: " in js
+    assert "не указана" in js
