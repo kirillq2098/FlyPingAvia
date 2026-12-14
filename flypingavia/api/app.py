@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, Optional, TypeVar
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -27,6 +27,7 @@ from flypingavia.db import repository as repo
 from flypingavia.db.session import session_scope
 from flypingavia.services.locations import resolve_place
 from flypingavia.services.prices import build_affiliate_url, build_price_provider
+from flypingavia.services.partner_links import PartnerLinks, ordinary_url
 from flypingavia.services.flexible_dates import search_flexible_trip, validate_flexibility_days
 from flypingavia.services.threshold_policy import (
     band_from_snapshot,
@@ -150,6 +151,8 @@ class QuoteOut(BaseModel):
     typical: Optional[float] = None
     expensive_min: Optional[float] = None
     tickets_url: str
+    partner_tickets_url: Optional[str] = None
+    tickets_ad_disclosure: str = ""
     airports_note: Optional[str] = None
     depart_date: Optional[date] = None
     return_date: Optional[date] = None
@@ -219,12 +222,36 @@ class WatchOut(BaseModel):
     last_checked_at: Optional[datetime] = None
     currency: str
     tickets_url: str
+    partner_tickets_url: Optional[str] = None
+    tickets_ad_disclosure: str = ""
     passengers_label: str = ""
     trip_type: str = "oneway"
 
-def create_api(settings: Settings | None = None) -> FastAPI:
+TicketOut = TypeVar("TicketOut", QuoteOut, WatchOut)
+
+
+def create_api(
+    settings: Settings | None = None, *, partner_links: PartnerLinks | None = None
+) -> FastAPI:
     settings = settings or get_settings()
     provider = build_price_provider(settings)
+    partner_links = partner_links if partner_links is not None else PartnerLinks(settings)
+
+    async def _with_partner_links(items: list[TicketOut], channel: str) -> list[TicketOut]:
+        # Old cached frontend versions cannot display the new disclosure.
+        direct = [ordinary_url(item.tickets_url) for item in items]
+        links = await partner_links.resolve_many(direct, channel=channel, budget=2.0)
+        return [
+            item.model_copy(update={
+                "tickets_url": ordinary,
+                "partner_tickets_url": url if disclosure and url != ordinary else None,
+                "tickets_ad_disclosure": disclosure if disclosure and url != ordinary else "",
+            })
+            for item, ordinary, (url, disclosure) in zip(items, direct, links)
+        ]
+
+    async def _quote_out(data: dict) -> QuoteOut:
+        return (await _with_partner_links([QuoteOut.model_validate(data)], "flyping_search"))[0]
     app = FastAPI(title="FlyPingAvia Mini App", version=__version__)
 
     if STATIC_DIR.exists():
@@ -686,7 +713,7 @@ def create_api(settings: Settings | None = None) -> FastAPI:
                 }
             )
             logger.info("quote.response.completed status=fresh duration_ms=%.0f", (time.monotonic() - t0) * 1000)
-            return QuoteOut.model_validate(data)
+            return await _quote_out(data)
 
         if status == "stale" and not refresh and entry is not None:
             cache.metrics.cache_hits += 1
@@ -711,7 +738,7 @@ def create_api(settings: Settings | None = None) -> FastAPI:
                 }
             )
             logger.info("quote.response.completed status=stale duration_ms=%.0f", (time.monotonic() - t0) * 1000)
-            return QuoteOut.model_validate(data)
+            return await _quote_out(data)
 
         cache.metrics.cache_misses += 1
         logger.info("quote.cache.miss key=%s", cache_key[:12])
@@ -793,15 +820,17 @@ def create_api(settings: Settings | None = None) -> FastAPI:
                 cheap_max=band.cheap_max if band else None,
                 typical=band.typical if band else None,
                 expensive_min=band.expensive_min if band else None,
-                tickets_url=build_affiliate_url(
-                    origin_place.code,
-                    dest_place.code,
-                    settings.affiliate_marker,
-                    found_dep if found_dep is not None else depart_date,
-                    return_date=found_ret if found_ret is not None else return_date,
-                    adults=adults,
-                    children=children,
-                    infants=infants,
+                tickets_url=ordinary_url(
+                    build_affiliate_url(
+                        origin_place.code,
+                        dest_place.code,
+                        settings.affiliate_marker,
+                        found_dep if found_dep is not None else depart_date,
+                        return_date=found_ret if found_ret is not None else return_date,
+                        adults=adults,
+                        children=children,
+                        infants=infants,
+                    )
                 ),
                 airports_note=note,
                 depart_date=found_dep if found_dep is not None else depart_date,
@@ -865,7 +894,7 @@ def create_api(settings: Settings | None = None) -> FastAPI:
             raw.get("status"),
             (time.monotonic() - t0) * 1000,
         )
-        return QuoteOut.model_validate(raw)
+        return await _quote_out(raw)
 
     @app.get("/api/metrics/quote")
     async def quote_metrics() -> dict:
@@ -905,15 +934,17 @@ def create_api(settings: Settings | None = None) -> FastAPI:
             last_origin_airport=w.last_origin_airport,
             last_checked_at=checked,
             currency=w.currency,
-            tickets_url=build_affiliate_url(
-                w.origin,
-                w.destination,
-                settings.affiliate_marker,
-                w.depart_date,
-                return_date=w.return_date,
-                adults=w.adults or 1,
-                children=w.children or 0,
-                infants=w.infants or 0,
+            tickets_url=ordinary_url(
+                build_affiliate_url(
+                    w.origin,
+                    w.destination,
+                    settings.affiliate_marker,
+                    w.depart_date,
+                    return_date=w.return_date,
+                    adults=w.adults or 1,
+                    children=w.children or 0,
+                    infants=w.infants or 0,
+                )
             ),
             passengers_label=w.passengers_label,
             trip_type="round" if w.return_date else "oneway",
@@ -928,7 +959,9 @@ def create_api(settings: Settings | None = None) -> FastAPI:
                 session, telegram_id=user.id, username=user.username
             )
             watches = list(await repo.list_watches(session, db_user.id))
-            return [_watch_out(w) for w in watches]
+            outputs = [_watch_out(w) for w in watches]
+        # External I/O only after the database session has closed.
+        return await _with_partner_links(outputs, "flyping_miniapp")
 
     @app.post("/api/watches", response_model=WatchOut)
     async def api_create_watch(

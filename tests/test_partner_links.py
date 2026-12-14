@@ -153,3 +153,14 @@ async def test_deadline_preserves_direct_fallback(monkeypatch):
     monkeypatch.setattr(service, "_request", slow)
     assert await service.resolve_many([URL], channel="flyping_search", budget=0.01) == [(DIRECT, "")]
     assert not service._lock.locked()
+
+
+def test_miniapp_displays_disclosure_with_marked_links():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "flypingavia/web/static/app.js").read_text(encoding="utf-8")
+    assert "item.partner_tickets_url && item.tickets_ad_disclosure" in js
+    assert "escapeHtml(item.tickets_ad_disclosure)" in js
+    assert "escapeHtml(ticketHref(q))" in js
+    assert "escapeHtml(ticketHref(w))" in js
+    assert "ticketDisclosureHtml(q)" in js
+    assert "ticketDisclosureHtml(w)" in js

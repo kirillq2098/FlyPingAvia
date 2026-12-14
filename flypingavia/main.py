@@ -161,7 +161,7 @@ async def _async_main() -> None:
     scheduler.start()
     logger.info("Next scheduled price check: %s", scheduler.get_job("price_check").next_run_time)
 
-    api = create_api(settings)
+    api = create_api(settings, partner_links=checker.partner_links)
     # Proxy headers: только с доверенных IP reverse proxy (по умолчанию loopback).
     # Не используйте forwarded_allow_ips="*" при публичном bind.
     server = uvicorn.Server(

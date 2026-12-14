@@ -30,3 +30,12 @@ current. Verify each placement renders the disclosure, redirects correctly and
 is attributed under its SubID. New bookings and commissions remain unverified
 until observed. On failure disable PARTNER_LINKS_EXPANDED_ENABLED and restart
 only FlyPing Backend; automatic alerts retain their existing configuration.
+
+
+The bot and API share the checker link resolver in the normal process.
+The resolver batches up to ten links per request, caches successful links for
+15 minutes, spaces requests and returns direct URLs on failure or deadline.
+The Mini App API keeps the legacy tickets_url field direct for old frontend
+versions; new clients use partner_tickets_url only with tickets_ad_disclosure.
+Marked URLs are not stored in the quote price cache. The watch list releases
+its database session before calling the external link service.

@@ -242,6 +242,21 @@
       if (field) field.classList.toggle("invalid", !!message);
     }
 
+    // Only display a partner link together with its advertiser disclosure.
+    function hasMarkedTicket(item) {
+      return !!(item.partner_tickets_url && item.tickets_ad_disclosure);
+    }
+
+    function ticketHref(item) {
+      return hasMarkedTicket(item) ? item.partner_tickets_url : item.tickets_url;
+    }
+
+    function ticketDisclosureHtml(item) {
+      return hasMarkedTicket(item)
+        ? '<div class="meta ticket-ad-disclosure">' + escapeHtml(item.tickets_ad_disclosure) + '</div>'
+        : "";
+    }
+
     function escapeHtml(s) {
       return String(s == null ? "" : s)
         .replace(/&/g, "&amp;")
@@ -1280,9 +1295,10 @@
         (q.airline ? " · " + escapeHtml(q.airline) : "") +
         "</div>" +
         (q.airports_note ? '<div class="meta">' + escapeHtml(q.airports_note) + "</div>" : "") +
+        ticketDisclosureHtml(q) +
         '<div style="margin-top:12px" class="btn-row">' +
         '<a class="btn ghost" href="' +
-        escapeHtml(q.tickets_url) +
+        escapeHtml(ticketHref(q)) +
         '" target="_blank" rel="noopener">Смотреть билеты</a>' +
         (q.partial || q.status === "timeout" || (!q.price && !q.cheap_max)
           ? '<button type="button" class="btn ghost" id="quote-retry">Повторить расчёт</button>'
@@ -1495,9 +1511,10 @@
               '<div class="meta">' +
               escapeHtml(checkedLine) +
               "</div>" +
+              ticketDisclosureHtml(w) +
               '<div class="actions">' +
               '<a class="btn ghost" href="' +
-              escapeHtml(w.tickets_url) +
+              escapeHtml(ticketHref(w)) +
               '" target="_blank" rel="noopener">Билеты</a>' +
               '<button class="btn ghost" data-share="' +
               w.id +

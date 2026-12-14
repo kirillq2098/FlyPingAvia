@@ -617,3 +617,66 @@ def test_frontend_wa03_contract() -> None:
     assert "flexibilityDays" in js
     assert "formatLastChecked" in js
     assert "WEBAPP_DEV_USER_ID" not in js
+
+
+@pytest.mark.asyncio
+async def test_miniapp_partner_placements(wa03_db, monkeypatch):
+    from flypingavia.api.app import create_api
+    from flypingavia.services.partner_links import PartnerLinks
+    from flypingavia.services.prices import PriceQuote, PriceBand
+    from flypingavia.services.quote_cache import default_quote_cache
+    import flypingavia.api.app as api_mod
+
+    class FakeProvider:
+        async def get_trip_quote(self, *args, **kwargs):
+            return PriceQuote(price=12000, currency="RUB", origin_code="MOW",
+                              destination_code="AYT", source="demo")
+        async def get_trip_band(self, *args, **kwargs):
+            return PriceBand(cheap_max=10000, typical=15000, expensive_min=20000,
+                             sample_size=5, currency="RUB")
+
+    monkeypatch.setattr(api_mod, "build_price_provider", lambda _s: FakeProvider())
+    monkeypatch.setattr("flypingavia.services.partner_links.REQUEST_SPACING", 0)
+    settings = _settings(app_env="test", webapp_dev_user_id=0, bot_token=TOKEN,
+                         partner_links_enabled=True, partner_links_expanded_enabled=True,
+                         partner_links_token="fake-token", partner_project_id=123,
+                         partner_marker=456, partner_ad_disclosure="Реклама. Test advertiser")
+    links = PartnerLinks(settings)
+    calls = []
+    async def fake_request(batch, channel):
+        calls.append((batch, channel))
+        return {url: "https://aviasales.tpo.lv/test?erid=abc" for url in batch}
+    monkeypatch.setattr(links, "_request", fake_request)
+    app = create_api(settings, partner_links=links)
+    init = build_test_init_data(TOKEN, user_id=9981,
+                                auth_date=int(datetime.now(timezone.utc).timestamp()))
+    headers = _auth_header(init)
+    depart = date.today() + timedelta(days=38)
+    params = {"origin": "MOW", "destination": "AYT",
+              "depart_date": depart.isoformat(), "return_date": (depart + timedelta(days=7)).isoformat(),
+              "adults": 2, "children": 1}
+    def check_marked(data):
+        assert data["partner_tickets_url"] == "https://aviasales.tpo.lv/test?erid=abc"
+        assert data["tickets_ad_disclosure"] == "Реклама. Test advertiser"
+        assert "marker=" not in data["tickets_url"]
+        assert "erid=" not in data["tickets_url"]
+        assert "adults=2" in data["tickets_url"]
+        assert "children=1" in data["tickets_url"]
+
+    default_quote_cache.clear()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            response = await client.get("/api/quote", params=params, headers=headers)
+            assert response.status_code == 200, response.text
+            check_marked(response.json())
+            created = await client.post("/api/watches", headers=headers, json={
+                **params, "max_price": 50000, "confirm_low_threshold": True,
+            })
+            assert created.status_code == 200, created.text
+            watches = await client.get("/api/watches", headers=headers)
+            assert watches.status_code == 200, watches.text
+            assert len(watches.json()) == 1
+            check_marked(watches.json()[0])
+            assert [channel for _, channel in calls] == ["flyping_search", "flyping_miniapp"]
+    finally:
+        default_quote_cache.clear()

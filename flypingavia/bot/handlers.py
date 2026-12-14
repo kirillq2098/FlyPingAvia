@@ -19,6 +19,7 @@ from flypingavia.db import repository as repo
 from flypingavia.db.models import Watch
 from flypingavia.db.session import session_scope
 from flypingavia.services.checker import PriceChecker
+from flypingavia.services.partner_links import PartnerLinks
 from flypingavia.services.locations import Place, get_location_directory, resolve_place
 from flypingavia.services.prices import (
     PriceProvider,
@@ -418,6 +419,7 @@ async def _finalize_watch_creation(
     state: FSMContext,
     data: dict,
     max_price: float,
+    partner_links: PartnerLinks | None = None,
 ) -> int:
     """Создать Watch ровно один раз и показать карточку успеха."""
     watch_id = await _create_watch_from_state(
@@ -428,7 +430,9 @@ async def _finalize_watch_creation(
         max_price=max_price,
     )
     await state.clear()
-    await _confirm_watch_message(target, settings, provider, data, watch_id, max_price)
+    await _confirm_watch_message(
+        target, settings, provider, data, watch_id, max_price, partner_links=partner_links
+    )
     try:
         from flypingavia.services.beta_hooks import maybe_schedule_survey_a_for_user
 
@@ -453,6 +457,7 @@ async def _finalize_after_low_threshold_confirm(
     state: FSMContext,
     data: dict,
     pending: float,
+    partner_links: PartnerLinks | None = None,
 ) -> int | None:
     """Снять pending (анти-дубль), создать Watch; при ошибке вернуть pending."""
     await state.update_data(pending_threshold=None)
@@ -466,6 +471,7 @@ async def _finalize_after_low_threshold_confirm(
             state=state,
             data=data,
             max_price=float(pending),
+            partner_links=partner_links,
         )
     except Exception:
         await state.update_data(pending_threshold=float(pending))
@@ -491,6 +497,7 @@ async def _offer_or_create_watch(
     state: FSMContext,
     data: dict,
     max_price: float,
+    partner_links: PartnerLinks | None = None,
 ) -> int | None:
     """CS-05: предупредить при низком пороге либо сразу создать Watch."""
     band = _band_from_state_data(data)
@@ -517,6 +524,7 @@ async def _offer_or_create_watch(
         state=state,
         data=data,
         max_price=max_price,
+        partner_links=partner_links,
     )
 
 
@@ -527,6 +535,7 @@ async def _confirm_watch_message(
     data: dict,
     watch_id: int,
     max_price: float,
+    partner_links: PartnerLinks | None = None,
 ) -> None:
     origin = _place_from_data("origin", data)
     destination = _place_from_data("destination", data)
@@ -574,8 +583,10 @@ async def _confirm_watch_message(
         checked_at=None,
         display_timezone=settings.display_tz,
     )
+    links = partner_links if partner_links is not None else PartnerLinks(settings)
+    link, disclosure = await links.resolve(link, channel="flyping_created")
     await target.answer(
-        text,
+        links.append_disclosure(text, disclosure),
         parse_mode="HTML",
         reply_markup=kb.after_watch_kb(watch_id, link),
         disable_web_page_preview=True,
@@ -583,7 +594,11 @@ async def _confirm_watch_message(
     await target.answer("Главное меню:", reply_markup=kb.main_menu(settings.telegram_webapp_url))
 
 
-def create_router(settings: Settings, checker: PriceChecker, provider: PriceProvider) -> Router:
+def create_router(
+    settings: Settings, checker: PriceChecker, provider: PriceProvider,
+    *, partner_links: PartnerLinks | None = None,
+) -> Router:
+    partner_links = partner_links if partner_links is not None else PartnerLinks(settings)
     router = Router(name="main")
     webapp = settings.telegram_webapp_url
 
@@ -1118,6 +1133,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             state=state,
             data=data,
             max_price=max_price,
+            partner_links=partner_links,
         )
 
     @router.message(AddWatch.custom_price)
@@ -1143,6 +1159,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             state=state,
             data=data,
             max_price=max_price,
+            partner_links=partner_links,
         )
 
     @router.callback_query(
@@ -1165,6 +1182,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             state=state,
             data=data,
             pending=float(pending),
+            partner_links=partner_links,
         )
 
     @router.callback_query(
@@ -1322,6 +1340,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
                 state=state,
                 data=data,
                 max_price=max_price,
+                partner_links=partner_links,
             )
             return
 
@@ -1336,7 +1355,10 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
                 reply_markup=kb.skip_date_kb(),
             )
 
-    async def _render_watch_card(message: Message, w: Watch, title: str | None = None) -> None:
+    async def _render_watch_card(
+        message: Message, w: Watch, title: str | None = None,
+        *, channel: str = "flyping_bot",
+    ) -> None:
         quote = None
         band = None
         try:
@@ -1404,8 +1426,9 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             checked_at=getattr(w, "last_checked_at", None),
             display_timezone=settings.display_tz,
         )
+        link, disclosure = await partner_links.resolve(link, channel=channel)
         await message.answer(
-            text,
+            partner_links.append_disclosure(text, disclosure),
             parse_mode="HTML",
             reply_markup=kb.watch_actions_kb(w.id, link),
             disable_web_page_preview=True,
@@ -1620,6 +1643,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
                 callback.message,
                 watch,
                 title="✅ Подписка создана" if created_new else "✅ Подписка уже есть",
+                channel="flyping_created" if created_new else "flyping_bot",
             )
 
     @router.callback_query(F.data == "share_cancel")
@@ -1664,7 +1688,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             async with session_scope() as session:
                 fresh = await session.get(Watch, watch_id)
             if fresh is not None:
-                await _render_watch_card(callback.message, fresh, title="🔎 Актуальная цена")
+                await _render_watch_card(callback.message, fresh, title="🔎 Актуальная цена", channel="flyping_manual")
             return
 
         checked_at = datetime.now(timezone.utc)
@@ -1682,7 +1706,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
         async with session_scope() as session:
             updated = await session.get(Watch, watch_id)
         if updated is not None:
-            await _render_watch_card(callback.message, updated, title="🔎 Актуальная цена")
+            await _render_watch_card(callback.message, updated, title="🔎 Актуальная цена", channel="flyping_manual")
 
     @router.message(Command("check"))
     @router.message(F.text == kb.BTN_CHECK_PRICES)
@@ -1700,7 +1724,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             return
 
         for w in watches:
-            await _render_watch_card(message, w)
+            await _render_watch_card(message, w, channel="flyping_manual")
 
         if alerts:
             await message.answer(f"Алертов отправлено: {alerts}")
@@ -1730,5 +1754,5 @@ def create_dispatcher(settings: Settings, bot: Bot) -> tuple[Dispatcher, PriceCh
 
         # Beta router before main so FSM (/bug, survey text) wins over fallback.
         dp.include_router(create_beta_router(settings, bot))
-    dp.include_router(create_router(settings, checker, provider))
+    dp.include_router(create_router(settings, checker, provider, partner_links=checker.partner_links))
     return dp, checker
