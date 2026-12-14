@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     )
     # Separate credentials and opt-in for advertising links, not price lookup.
     partner_links_enabled: bool = Field(default=False, validation_alias="PARTNER_LINKS_ENABLED")
+    partner_links_expanded_enabled: bool = Field(default=False, validation_alias="PARTNER_LINKS_EXPANDED_ENABLED")
     partner_links_token: str = Field(default="", repr=False, validation_alias="PARTNER_LINKS_TOKEN")
     partner_project_id: int = Field(default=0, validation_alias="PARTNER_PROJECT_ID")
     partner_marker: int = Field(default=0, validation_alias="PARTNER_MARKER")

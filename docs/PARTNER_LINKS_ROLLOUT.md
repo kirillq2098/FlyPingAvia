@@ -11,3 +11,22 @@ PARTNER_PROJECT_ID и PARTNER_MARKER брать из кабинета; отде�
 Перед production: pytest, smoke test с реальными датами, составом пассажиров, гибкими датами, проверить переходы и учёт в кабинете.
 Проверить формат существующих query-based ссылок через Links API: ранее вручную проверен только path-based URL с одним взрослым.
 Выплаты и фактические комиссии ещё не подтверждены.
+
+
+## Stage 2: extended placements
+
+PARTNER_LINKS_EXPANDED_ENABLED is false by default. It requires the existing
+PARTNER_LINKS_ENABLED setting and all existing advertising credentials. The
+automatic alert channel remains enabled by its existing configuration.
+
+SubIDs: flyping_alert (alerts), flyping_manual (manual refresh), flyping_bot
+(bot watch cards), flyping_created (new-watch confirmation), flyping_miniapp
+(Mini App watch list), flyping_search (Mini App quote results).
+
+Before enabling: run safe tests, verify generated query-based Aviasales URLs
+with real future dates, return date and passenger counts (including children).
+Confirm the Telegram project covers the Mini App and the advertiser data is
+current. Verify each placement renders the disclosure, redirects correctly and
+is attributed under its SubID. New bookings and commissions remain unverified
+until observed. On failure disable PARTNER_LINKS_EXPANDED_ENABLED and restart
+only FlyPing Backend; automatic alerts retain their existing configuration.
