@@ -274,6 +274,47 @@ class LocationDirectory:
             places.append(place)
         return places
 
+    def resolve_for_selection(self, text: str) -> tuple[Optional[Place], list[Place]]:
+        """Exact matches are accepted; incomplete input requires an explicit selection.
+
+        This is deliberately separate from resolve_one, which is also used by
+        quote creation and existing subscriptions.
+        """
+        raw = (text or "").strip()
+        key = _norm(raw)
+        if not key:
+            return None, []
+        if re.fullmatch(r"[A-Za-z]{3}", raw):
+            place = self._place_from_code(raw.upper())
+            if place:
+                return place, [place]
+        if key in self._name_index and not re.fullmatch(r"[A-Za-z]{3}", raw):
+            return self.resolve_one(raw)
+        if len(key) < 2:
+            return None, []
+
+        # Prefer starts-with matches over substring matches. Invalid three-letter
+        # IATA input can also be the beginning of an English city name.
+        codes: dict[str, None] = {}
+        for prefix_only in (True, False):
+            for name, matches in self._name_index.items():
+                matches_query = name.startswith(key) if prefix_only else key in name
+                if matches_query:
+                    codes.update(dict.fromkeys(matches))
+        candidates = []
+        for code in codes:
+            place = self._place_from_code(code)
+            if place is None:
+                continue
+            if (place.kind == "city" and not place.airport_codes
+                    and place.code not in self._airports_by_code
+                    and not self._cities_by_code.get(place.code, {}).get("has_flightable_airport")):
+                continue
+            candidates.append(place)
+            if len(candidates) == 10:
+                break
+        return None, candidates
+
     def resolve_one(self, text: str) -> tuple[Optional[Place], list[Place]]:
         """
         (единственное место или None, список кандидатов).
@@ -308,3 +349,9 @@ async def resolve_place(text: str) -> tuple[Optional[Place], list[Place]]:
     directory = get_location_directory()
     await directory.ensure_loaded()
     return directory.resolve_one(text)
+
+
+async def suggest_place(text: str) -> tuple[Optional[Place], list[Place]]:
+    directory = get_location_directory()
+    await directory.ensure_loaded()
+    return directory.resolve_for_selection(text)

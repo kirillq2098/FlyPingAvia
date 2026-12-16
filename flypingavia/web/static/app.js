@@ -1366,27 +1366,57 @@
       syncMainButton();
     }
 
-    async function resolveHint(inputId, hintId) {
-      const q = $(inputId).value.trim();
+    function bindPlaceHint(inputId, hintId, nextInputId) {
+      const input = $(inputId);
       const hint = $(hintId);
-      if (q.length < 2) {
-        hint.textContent = "";
-        return;
-      }
-      try {
-        const items = await api("/api/resolve?q=" + encodeURIComponent(q));
-        if (!items.length) {
-          hint.textContent = "не найдено";
-          return;
+      let timer;
+      let revision = 0;
+
+      async function resolveHint(query, requestRevision) {
+        const isCurrent = () =>
+          revision === requestRevision && input.value.trim() === query;
+        try {
+          const items = await api("/api/resolve?q=" + encodeURIComponent(query));
+          if (!isCurrent()) return;
+          hint.replaceChildren();
+          if (!items.length) {
+            hint.textContent = "не найдено";
+            return;
+          }
+          for (const item of items) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "place-suggestion";
+            button.textContent = item.airports.length > 1
+              ? item.label + " · " + item.airports.length + " а/п → самый дешёвый"
+              : item.label;
+            button.addEventListener("click", () => {
+              if (!isCurrent()) return;
+              revision += 1;
+              clearTimeout(timer);
+              // The quote API accepts canonical IATA codes; do not send display labels.
+              input.value = item.code;
+              hint.textContent = item.label;
+              updateDirtyClosingConfirmation();
+              $(nextInputId)?.focus();
+            });
+            hint.appendChild(button);
+          }
+        } catch (_) {
+          if (isCurrent()) hint.textContent = "";
         }
-        const top = items[0];
-        hint.textContent =
-          top.airports.length > 1
-            ? top.label + " · " + top.airports.length + " а/п → самый дешёвый"
-            : top.label;
-      } catch (_) {
-        hint.textContent = "";
       }
+
+      input.addEventListener("input", () => {
+        clearTimeout(timer);
+        const requestRevision = ++revision;
+        const query = input.value.trim();
+        hint.textContent = "";
+        if (query.length >= 2) {
+          timer = setTimeout(() => resolveHint(query, requestRevision), 280);
+        }
+        updateDirtyClosingConfirmation();
+      });
     }
 
     function switchTab(name) {
@@ -1918,20 +1948,8 @@
         });
       });
 
-      let originTimer, destTimer;
-      $("#origin").addEventListener("input", () => {
-        clearTimeout(originTimer);
-        originTimer = setTimeout(() => resolveHint("#origin", "#origin-hint"), 280);
-        updateDirtyClosingConfirmation();
-      });
-      $("#destination").addEventListener("input", () => {
-        clearTimeout(destTimer);
-        destTimer = setTimeout(
-          () => resolveHint("#destination", "#destination-hint"),
-          280
-        );
-        updateDirtyClosingConfirmation();
-      });
+      bindPlaceHint("#origin", "#origin-hint", "#destination");
+      bindPlaceHint("#destination", "#destination-hint", "#depart");
       $("#depart").addEventListener("change", () => {
         state.depart = $("#depart").value || "";
         if (state.trip === "round" && state.depart && !state.returnDate) {
@@ -2061,7 +2079,7 @@
       syncFlexUi();
     }
 
-    const JS_ASSET_BUILD = "0.3.1-exactdate1";
+    const JS_ASSET_BUILD = "0.3.1-placechoice1";
 
     function detectAssetMismatch() {
       try {

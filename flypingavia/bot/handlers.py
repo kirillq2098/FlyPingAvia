@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from secrets import token_hex
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -19,7 +20,7 @@ from flypingavia.db import repository as repo
 from flypingavia.db.models import Watch
 from flypingavia.db.session import session_scope
 from flypingavia.services.checker import PriceChecker
-from flypingavia.services.locations import Place, get_location_directory, resolve_place
+from flypingavia.services.locations import Place, get_location_directory, resolve_place, suggest_place
 from flypingavia.services.prices import (
     PriceProvider,
     PriceQuote,
@@ -114,13 +115,18 @@ async def _ensure_user(message_or_user) -> None:
 async def _ask_place_choice(
     message: Message,
     places: list[Place],
+    state: FSMContext,
     *,
     prefix: str,
     title: str,
 ) -> None:
+    token = token_hex(8)
+    await state.update_data(place_choice={
+        "prefix": prefix, "token": token, "codes": [p.code for p in places[:10]],
+    })
     await message.answer(
         f"{title}\nВыберите вариант:",
-        reply_markup=kb.places_kb(prefix, places),
+        reply_markup=kb.places_kb(prefix, places, token=token),
     )
 
 
@@ -921,57 +927,75 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
             reply_markup=kb.skip_date_kb(),
         )
 
+    async def _pick_place(callback: CallbackQuery, state: FSMContext, prefix: str,
+                          expected_state: State) -> Optional[Place]:
+        parts = (callback.data or "").split(":")
+        data = await state.get_data()
+        choice = data.get("place_choice") or {}
+        if (
+            len(parts) != 3 or parts[0] != prefix
+            or await state.get_state() != expected_state.state
+            or choice.get("prefix") != prefix
+            or choice.get("token") != parts[1]
+            or parts[2] not in choice.get("codes", [])
+            or (prefix == "pick_dest" and not data.get("origin_code"))
+            or not isinstance(callback.message, Message)
+        ):
+            await callback.answer("Подсказка устарела. Введите город заново.", show_alert=True)
+            return None
+        place = get_location_directory().resolve_one(parts[2])[0]
+        if not place:
+            await callback.answer("Город не найден. Введите его заново.", show_alert=True)
+            return None
+        # Consume this prompt before any network call so a second tap cannot reuse it.
+        await state.update_data(place_choice=None)
+        return place
+
     @router.callback_query(F.data.startswith("pick_origin:"))
     async def pick_origin(callback: CallbackQuery, state: FSMContext) -> None:
-        code = callback.data.split(":")[1]
-        await get_location_directory().ensure_loaded()
-        place = get_location_directory().resolve_one(code)[0]
-        if not place:
-            await callback.answer("Не найдено", show_alert=True)
-            return
-        await callback.answer()
-        await _set_origin_and_ask_dest(callback.message, state, place)
+        place = await _pick_place(callback, state, "pick_origin", AddWatch.origin)
+        if place:
+            await _set_origin_and_ask_dest(callback.message, state, place)
+            await callback.answer()
 
     @router.callback_query(F.data.startswith("pick_dest:"))
     async def pick_dest(callback: CallbackQuery, state: FSMContext) -> None:
-        code = callback.data.split(":")[1]
-        await get_location_directory().ensure_loaded()
-        place = get_location_directory().resolve_one(code)[0]
-        if not place:
-            await callback.answer("Не найдено", show_alert=True)
-            return
-        await callback.answer()
-        await _set_dest_and_ask_date(callback.message, state, place)
+        place = await _pick_place(callback, state, "pick_dest", AddWatch.destination)
+        if place:
+            await _set_dest_and_ask_date(callback.message, state, place)
+            await callback.answer()
 
     @router.message(AddWatch.origin)
     async def add_origin(message: Message, state: FSMContext) -> None:
-        place, candidates = await resolve_place(message.text or "")
+        await state.update_data(place_choice=None)
+        place, candidates = await suggest_place(message.text or "")
         if place:
             await _set_origin_and_ask_dest(message, state, place)
             return
         if candidates:
             await _ask_place_choice(
-                message, candidates, prefix="pick_origin", title="Нашёл несколько вариантов вылета."
+                message, candidates, state, prefix="pick_origin", title="Выберите город вылета."
             )
             return
         await message.answer(
-            "Не распознал город. Попробуйте <code>Москва</code>, <code>СПб</code> или код <code>MOW</code>.",
+            "Не распознал город. Введите хотя бы 2 буквы, название или код <code>MOW</code>.",
             parse_mode="HTML",
         )
 
     @router.message(AddWatch.destination)
     async def add_destination(message: Message, state: FSMContext) -> None:
-        place, candidates = await resolve_place(message.text or "")
+        await state.update_data(place_choice=None)
+        place, candidates = await suggest_place(message.text or "")
         if place:
             await _set_dest_and_ask_date(message, state, place)
             return
         if candidates:
             await _ask_place_choice(
-                message, candidates, prefix="pick_dest", title="Нашёл несколько вариантов прилёта."
+                message, candidates, state, prefix="pick_dest", title="Выберите город прилёта."
             )
             return
         await message.answer(
-            "Не распознал город. Попробуйте <code>Анталья</code> или код <code>AYT</code>.",
+            "Не распознал город. Введите хотя бы 2 буквы, название или код <code>AYT</code>.",
             parse_mode="HTML",
         )
 
@@ -1233,15 +1257,17 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
         destination, dest_cands = await resolve_place(dest_text)
         if not origin:
             if origin_cands:
+                await state.clear()
                 await state.set_state(AddWatch.origin)
                 await _ask_place_choice(
-                    message, origin_cands, prefix="pick_origin", title="Уточните город вылета."
+                    message, origin_cands, state, prefix="pick_origin", title="Уточните город вылета."
                 )
                 return
             await message.answer(f"Не распознал откуда: <b>{origin_text}</b>", parse_mode="HTML")
             return
         if not destination:
             if dest_cands:
+                await state.clear()
                 await state.update_data(
                     origin_code=origin.code,
                     origin_name=origin.name,
@@ -1250,7 +1276,7 @@ def create_router(settings: Settings, checker: PriceChecker, provider: PriceProv
                 )
                 await state.set_state(AddWatch.destination)
                 await _ask_place_choice(
-                    message, dest_cands, prefix="pick_dest", title="Уточните город прилёта."
+                    message, dest_cands, state, prefix="pick_dest", title="Уточните город прилёта."
                 )
                 return
             await message.answer(f"Не распознал куда: <b>{dest_text}</b>", parse_mode="HTML")

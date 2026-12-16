@@ -336,7 +336,7 @@ def test_threshold_ux_unchanged() -> None:
 
 def test_cache_buster_updated() -> None:
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert "0.3.1-exactdate1" in html
+    assert "0.3.1-placechoice1" in html
     assert "0.3.0-thresholdfix1" not in html
 
 

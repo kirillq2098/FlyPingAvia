@@ -453,6 +453,26 @@ button {
   color: var(--blue);
 }
 
+.place-suggestion {
+  display: block;
+  width: 100%;
+  min-height: var(--tap-min);
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--blue);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-suggestion:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
 .trip-toggle {
   display: grid;
   grid-template-columns: 1fr 1fr;

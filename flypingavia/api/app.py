@@ -25,7 +25,7 @@ from flypingavia.diagnostics.miniapp_session import (
 from flypingavia.version import __version__
 from flypingavia.db import repository as repo
 from flypingavia.db.session import session_scope
-from flypingavia.services.locations import resolve_place
+from flypingavia.services.locations import resolve_place, suggest_place
 from flypingavia.services.prices import build_affiliate_url, build_price_provider
 from flypingavia.services.flexible_dates import search_flexible_trip, validate_flexibility_days
 from flypingavia.services.threshold_policy import (
@@ -589,7 +589,7 @@ def create_api(settings: Settings | None = None) -> FastAPI:
         user: TelegramWebAppUser = Depends(current_user),
     ) -> list[ResolveOut]:
         _ = user
-        place, candidates = await resolve_place(q)
+        place, candidates = await suggest_place(q)
         places = [place] if place else candidates
         return [
             ResolveOut(

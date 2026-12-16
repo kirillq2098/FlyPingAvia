@@ -200,14 +200,14 @@ def open_app_kb(webapp_url: str | None = None) -> InlineKeyboardMarkup | None:
     return builder.as_markup()
 
 
-def places_kb(prefix: str, places: list) -> InlineKeyboardMarkup:
+def places_kb(prefix: str, places: list, *, token: str) -> InlineKeyboardMarkup:
     """prefix: pick_origin | pick_dest"""
     builder = InlineKeyboardBuilder()
     for place in places[:10]:
         builder.row(
             InlineKeyboardButton(
-                text=place.short_label[:64],
-                callback_data=f"{prefix}:{place.code}",
+                text=place.label,
+                callback_data=f"{prefix}:{token}:{place.code}",
             )
         )
     return builder.as_markup()
